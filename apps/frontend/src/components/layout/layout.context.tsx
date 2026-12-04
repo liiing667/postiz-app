@@ -6,6 +6,7 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useDecisionModal } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { ChannelScheduleSync } from '@gitroom/frontend/components/layout/channel-sync';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
     // eslint-disable-next-line react/no-children-prop
@@ -137,6 +138,7 @@ function LayoutContextInner(params: { children: ReactNode }) {
   );
   return (
     <FetchWrapperComponent baseUrl={backendUrl} afterRequest={afterRequest}>
+      <ChannelScheduleSync />
       {params?.children || <></>}
     </FetchWrapperComponent>
   );

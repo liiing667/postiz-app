@@ -390,6 +390,14 @@ model Integration {
   updatedAt             DateTime?              @updatedAt
   inBetweenSteps        Boolean                @default(false)
   refreshNeeded         Boolean                @default(false)
+  // A failed token refresh parks the channel's queue instead of letting each
+  // scheduled workflow keep retrying with the stale token. Reauthorization
+  // clears the pause without changing scheduleVersion, so the same channel
+  // schedule generation is resumed.
+  schedulePaused        Boolean                @default(false)
+  schedulePausedAt      DateTime?
+  schedulePauseReason   String?
+  scheduleVersion       Int                    @default(1)
   postingTimes          String                 @default("[{\"time\":120}, {\"time\":400}, {\"time\":700}]")
   customInstanceDetails String?
   customerId            String?
@@ -417,6 +425,7 @@ model Integration {
   @@index([customerId])
   @@index([inBetweenSteps])
   @@index([refreshNeeded])
+  @@index([schedulePaused])
   @@index([disabled])
 }
 
@@ -1865,6 +1874,7 @@ enum From {
 
 enum State {
   QUEUE
+  PAUSED
   PUBLISHED
   ERROR
   DRAFT

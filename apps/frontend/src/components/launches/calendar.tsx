@@ -1272,6 +1272,7 @@ export const CalendarItem: FC<{
         'w-full flex h-full flex-1 flex-col group',
         'relative',
         state === 'ERROR' && 'rounded-[10px] ring-2 ring-red-500',
+        state === 'PAUSED' && 'rounded-[10px] ring-2 ring-amber-400',
         state === 'PUBLISHED' && 'rounded-[10px] ring-2 ring-green-500'
       )}
       style={{
@@ -1299,6 +1300,22 @@ export const CalendarItem: FC<{
           )}
         >
           ✓
+        </div>
+      )}
+      {state === 'PAUSED' && (
+        <div
+          className={clsx(
+            'absolute -top-[6px] -start-[6px] z-20 w-[18px] h-[18px] rounded-full bg-amber-500 flex items-center justify-center text-white text-[9px] font-bold',
+            display === 'month' && 'mobile:hidden'
+          )}
+          data-tooltip-id="tooltip"
+          data-tooltip-class-name="!max-w-[400px] break-words"
+          data-tooltip-content={t(
+            'post_schedule_paused_token_refresh',
+            'Schedule paused because the channel token refresh failed. Reconnect the channel to resume this queue.'
+          )}
+        >
+          Ⅱ
         </div>
       )}
       {showCreationMethodBadge && (
@@ -1453,7 +1470,11 @@ export const CalendarItem: FC<{
           )}
         >
           <div className="text-start">
-            {state === 'DRAFT' ? t('draft', 'Draft') + ': ' : ''}
+            {state === 'DRAFT'
+              ? t('draft', 'Draft') + ': '
+              : state === 'PAUSED'
+              ? t('schedule_paused', 'Paused') + ': '
+              : ''}
           </div>
             <div className="w-full relative">
               <div className="absolute top-0 start-0 w-full text-ellipsis break-words line-clamp-1 text-start">

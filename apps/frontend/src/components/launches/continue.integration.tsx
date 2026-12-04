@@ -12,6 +12,7 @@ import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { ToolTip } from '@gitroom/frontend/components/layout/top.tip';
 import useSWR from 'swr';
+import { notifyChannelScheduleChanged } from '@gitroom/frontend/components/layout/channel-sync.events';
 
 interface TwoStepState {
   integrationId: string;
@@ -232,6 +233,11 @@ export const ContinueIntegration: FC<{
         return;
       }
 
+      notifyChannelScheduleChanged({
+        integrationId: id,
+        resumed: Boolean(searchParams.refresh),
+      });
+
       navigateOrShow(
         `/launches?added=${provider}&msg=Channel Updated${
           onboarding ? '&onboarding=true' : ''
@@ -302,6 +308,12 @@ export const ContinueIntegration: FC<{
           setError(true);
           return;
         }
+
+        notifyChannelScheduleChanged({
+          integrationId: twoStepState.integrationId,
+          resumed: true,
+        });
+
         navigateOrShow(
           `/launches?added=${provider}&msg=${
             failed?.length

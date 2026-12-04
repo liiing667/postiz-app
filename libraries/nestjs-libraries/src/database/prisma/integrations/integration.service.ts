@@ -35,6 +35,7 @@ import {
   EncryptionService,
   integrationEncryptedFields,
 } from '@gitroom/nestjs-libraries/services/encryption.service';
+import { ChannelScheduleService } from '@gitroom/nestjs-libraries/database/prisma/posts/channel.schedule.service';
 
 dayjs.extend(utc);
 
@@ -49,7 +50,8 @@ export class IntegrationService {
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
     private _temporalService: TemporalService,
-    private _encryptionService: EncryptionService
+    private _encryptionService: EncryptionService,
+    private _channelScheduleService: ChannelScheduleService
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -132,7 +134,8 @@ export class IntegrationService {
           })
       : undefined;
 
-    return this._integrationRepository.createOrUpdateIntegration(
+    const savedIntegration =
+      await this._integrationRepository.createOrUpdateIntegration(
       additionalSettings,
       oneTimeToken,
       org,
@@ -152,6 +155,18 @@ export class IntegrationService {
       rootInternalId,
       expectedRootInternalId
     );
+
+    // Every successful token/connect save is a possible reauthorization point.
+    // Await the resume boundary so the reconnect response and the next
+    // cross-window refresh observe a queue that has already been rearmed.
+    if (savedIntegration?.id) {
+      await this._channelScheduleService.resumeAfterAuthorization(
+        org,
+        savedIntegration.id
+      );
+    }
+
+    return savedIntegration;
   }
 
   saveScopes(org: string, id: string, scopes: string[]) {
@@ -319,6 +334,11 @@ export class IntegrationService {
   async disconnectChannel(orgId: string, integration: Integration, err = '') {
     await this._integrationRepository.disconnectChannel(orgId, integration.id);
     await this.informAboutRefreshError(orgId, integration, err);
+    await this._channelScheduleService.pauseForTokenFailure(
+      orgId,
+      integration.id,
+      err || 'Channel disconnected because the token could not be refreshed'
+    );
   }
 
   // A reconnect that came back from a different provider (MIGRATE_PROVIDERS):
@@ -471,6 +491,11 @@ export class IntegrationService {
             integration
           );
         }
+        await this._channelScheduleService.pauseForTokenFailure(
+          integration.organizationId,
+          integration.id,
+          'Scheduled token refresh failed'
+        );
         continue;
       }
 
@@ -518,7 +543,9 @@ export class IntegrationService {
       throw new Error('You have reached the maximum number of channels');
     }
 
-    return this._integrationRepository.enableChannel(org, id);
+    const enabled = await this._integrationRepository.enableChannel(org, id);
+    await this._channelScheduleService.resumeAfterAuthorization(org, id);
+    return enabled;
   }
 
   async getPostsForChannel(org: string, id: string) {
@@ -621,6 +648,11 @@ export class IntegrationService {
     if (!saved) {
       throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
     }
+
+    await this._channelScheduleService.resumeAfterAuthorization(
+      org,
+      saved.id
+    );
 
     return { success: true };
   }

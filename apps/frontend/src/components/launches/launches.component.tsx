@@ -333,6 +333,9 @@ export const MenuComponent: FC<
       changeProfilePicture: boolean;
       changeNickName: boolean;
       refreshNeeded?: boolean;
+      schedulePaused?: boolean;
+      scheduleVersion?: number;
+      schedulePauseReason?: string | null;
     };
   }
 > = (props) => {
@@ -353,17 +356,27 @@ export const MenuComponent: FC<
       id: integration.id,
     },
   }));
+  const needsReauthorization =
+    integration.inBetweenSteps ||
+    integration.refreshNeeded ||
+    integration.schedulePaused;
+  const disconnectedTooltip = integration.schedulePaused
+    ? t(
+        'channel_schedule_paused_click_to_reconnect',
+        'Channel schedule paused after token refresh failed. Click to reconnect and resume the queue.'
+      )
+    : t(
+        'channel_disconnected_click_to_reconnect',
+        'Channel disconnected, click to reconnect.'
+      );
   return (
     <div
       // @ts-ignore
       ref={dragPreview}
-      {...(integration.refreshNeeded && {
+      {...((integration.refreshNeeded || integration.schedulePaused) && {
         onClick: refreshChannel(integration),
         'data-tooltip-id': 'tooltip',
-        'data-tooltip-content': t(
-          'channel_disconnected_click_to_reconnect',
-          'Channel disconnected, click to reconnect.'
-        ),
+        'data-tooltip-content': disconnectedTooltip,
       })}
       {...(collapsed
         ? {
@@ -373,7 +386,8 @@ export const MenuComponent: FC<
         : {})}
       className={clsx(
         'flex gap-[12px] items-center bg-newBgColorInner hover:bg-boxHover group/profile transition-all rounded-e-[8px]',
-        integration.refreshNeeded && 'cursor-pointer'
+        (integration.refreshNeeded || integration.schedulePaused) &&
+          'cursor-pointer'
       )}
     >
       <div
@@ -387,7 +401,7 @@ export const MenuComponent: FC<
         <div className="h-full w-[4px] -ms-[12px] rounded-s-[3px] opacity-0 group-hover/profile:opacity-100 transition-opacity">
           <SVGLine />
         </div>
-        {(integration.inBetweenSteps || integration.refreshNeeded) && (
+        {needsReauthorization && (
           <div
             className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer"
             onClick={
@@ -396,8 +410,16 @@ export const MenuComponent: FC<
                 : continueIntegration(integration)
             }
           >
-            <div className="bg-red-500 w-[15px] h-[15px] rounded-full -start-[7px] top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
-              !
+            <div
+              className={clsx(
+                'w-[15px] h-[15px] rounded-full -start-[7px] top-[5px] absolute z-[200] text-[9px] flex justify-center items-center text-white',
+                integration.schedulePaused && !integration.refreshNeeded
+                  ? 'bg-amber-500'
+                  : 'bg-red-500'
+              )}
+              title={disconnectedTooltip}
+            >
+              {integration.schedulePaused ? 'Ⅱ' : '!'}
             </div>
             <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
           </div>
@@ -423,7 +445,7 @@ export const MenuComponent: FC<
           size={18.41}
           inactive={integration.disabled}
           channel={
-            integration.refreshNeeded || integration.inBetweenSteps
+            needsReauthorization
               ? undefined
               : integration.internalId
           }

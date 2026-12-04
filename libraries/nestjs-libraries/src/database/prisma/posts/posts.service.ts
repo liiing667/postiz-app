@@ -1074,7 +1074,7 @@ export class PostsService {
     try {
       await this._temporalService.client
         .getRawClient()
-        ?.workflow.start('postWorkflowV112', {
+        ?.workflow.start('postWorkflowV113', {
           workflowId: `post_${postId}`,
           taskQueue: 'main',
           workflowIdConflictPolicy: 'TERMINATE_EXISTING',
@@ -1385,7 +1385,11 @@ export class PostsService {
       );
     }
 
-    if (root.state !== 'QUEUE' && root.state !== 'DRAFT') {
+    if (
+      root.state !== 'QUEUE' &&
+      root.state !== 'PAUSED' &&
+      root.state !== 'DRAFT'
+    ) {
       throw new BadRequestException(
         'Only scheduled posts that were not published yet (or drafts) can be updated'
       );

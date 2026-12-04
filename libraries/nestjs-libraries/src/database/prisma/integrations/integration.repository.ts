@@ -701,6 +701,76 @@ export class IntegrationRepository {
     return count === 1;
   }
 
+  // The first pause of a schedule generation bumps scheduleVersion. Later
+  // failures while the queue is already parked keep that version, so a
+  // reconnect resumes exactly the generation that was paused.
+  async markSchedulePaused(org: string, id: string, reason: string) {
+    const current = await this._integration.model.integration.findFirst({
+      where: {
+        id,
+        organizationId: org,
+        deletedAt: null,
+      },
+      select: {
+        schedulePaused: true,
+        scheduleVersion: true,
+      },
+    });
+
+    if (!current) {
+      return null;
+    }
+
+    if (!current.schedulePaused) {
+      const updated = await this._integration.model.integration.update({
+        where: { id },
+        data: {
+          refreshNeeded: true,
+          schedulePaused: true,
+          schedulePausedAt: new Date(),
+          schedulePauseReason: reason,
+          scheduleVersion: { increment: 1 },
+        },
+        select: {
+          scheduleVersion: true,
+        },
+      });
+
+      return {
+        version: updated.scheduleVersion,
+        changed: true,
+      };
+    }
+
+    await this._integration.model.integration.update({
+      where: { id },
+      data: {
+        refreshNeeded: true,
+        schedulePausedAt: new Date(),
+        schedulePauseReason: reason,
+      },
+    });
+
+    return {
+      version: current.scheduleVersion,
+      changed: false,
+    };
+  }
+
+  clearSchedulePaused(org: string, id: string) {
+    return this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+      },
+      data: {
+        schedulePaused: false,
+        schedulePausedAt: null,
+        schedulePauseReason: null,
+      },
+    });
+  }
+
   updateNameAndUrl(id: string, name: string, url: string) {
     return this._integration.model.integration.update({
       select: {

@@ -104,6 +104,10 @@ export interface Integrations {
   internalId?: string;
   disabled?: boolean;
   inBetweenSteps: boolean;
+  refreshNeeded?: boolean;
+  schedulePaused?: boolean;
+  scheduleVersion?: number;
+  schedulePauseReason?: string | null;
   editor: 'none' | 'normal' | 'markdown' | 'html';
   stripLinks?: boolean;
   display: string;

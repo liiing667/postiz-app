@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { ChannelScheduleService } from '@gitroom/nestjs-libraries/database/prisma/posts/channel.schedule.service';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -15,7 +16,8 @@ export class RefreshIntegrationService {
     private _integrationManager: IntegrationManager,
     @Inject(forwardRef(() => IntegrationService))
     private _integrationService: IntegrationService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _channelScheduleService: ChannelScheduleService
   ) {}
   async refresh(integration: Integration, cause = ''): Promise<false | AuthTokenDetails> {
     const socialProvider = this._integrationManager.getSocialIntegration(
@@ -62,6 +64,11 @@ export class RefreshIntegrationService {
       integration.organizationId,
       integration,
       cause
+    );
+    await this._channelScheduleService.pauseForTokenFailure(
+      integration.organizationId,
+      integration.id,
+      cause || 'The channel needs another authorization before publishing'
     );
   }
 
@@ -164,6 +171,16 @@ export class RefreshIntegrationService {
           socialProvider.refreshErrorMessage?.(refreshError) || cause
         );
       }
+
+      await this._channelScheduleService.pauseForTokenFailure(
+        integration.organizationId,
+        integration.id,
+        socialProvider.refreshErrorMessage?.(refreshError) ||
+          cause ||
+          refreshError?.response?.data ||
+          refreshError?.message ||
+          'Token refresh failed'
+      );
 
       return false;
     }

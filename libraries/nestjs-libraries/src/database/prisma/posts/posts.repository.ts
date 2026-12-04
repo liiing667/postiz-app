@@ -101,6 +101,85 @@ export class PostsRepository {
     });
   }
 
+  // Only root posts own a publish workflow. Thread replies are executed by
+  // that same workflow and must not be parked as independent schedules.
+  findRootQueuePostsForChannel(organizationId: string, integrationId: string) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId,
+        integrationId,
+        parentPostId: null,
+        deletedAt: null,
+        state: State.QUEUE,
+      },
+      select: {
+        id: true,
+        settings: true,
+        publishDate: true,
+      },
+      orderBy: {
+        publishDate: 'asc',
+      },
+    });
+  }
+
+  findPausedRootPostsForChannel(
+    organizationId: string,
+    integrationId: string
+  ) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId,
+        integrationId,
+        parentPostId: null,
+        deletedAt: null,
+        state: State.PAUSED,
+      },
+      select: {
+        id: true,
+        settings: true,
+        publishDate: true,
+      },
+      orderBy: {
+        publishDate: 'asc',
+      },
+    });
+  }
+
+  markRootPostsPaused(ids: string[]) {
+    if (!ids.length) {
+      return Promise.resolve({ count: 0 });
+    }
+
+    return this._post.model.post.updateMany({
+      where: {
+        id: { in: ids },
+        parentPostId: null,
+        state: State.QUEUE,
+      },
+      data: {
+        state: State.PAUSED,
+      },
+    });
+  }
+
+  markRootPostsQueued(ids: string[]) {
+    if (!ids.length) {
+      return Promise.resolve({ count: 0 });
+    }
+
+    return this._post.model.post.updateMany({
+      where: {
+        id: { in: ids },
+        parentPostId: null,
+        state: State.PAUSED,
+      },
+      data: {
+        state: State.QUEUE,
+      },
+    });
+  }
+
   getOldPosts(orgId: string, date: string) {
     return this._post.model.post.findMany({
       where: {
@@ -343,7 +422,7 @@ export class PostsRepository {
     const stateAndDate =
       stateFilter === 'scheduled'
         ? {
-            state: State.QUEUE,
+            state: { in: [State.QUEUE, State.PAUSED] },
           }
         : stateFilter === 'draft'
         ? { state: State.DRAFT }
@@ -351,7 +430,13 @@ export class PostsRepository {
         ? { state: State.PUBLISHED }
         : {
             state: {
-              in: [State.QUEUE, State.DRAFT, State.PUBLISHED, State.ERROR],
+              in: [
+                State.QUEUE,
+                State.PAUSED,
+                State.DRAFT,
+                State.PUBLISHED,
+                State.ERROR,
+              ],
             },
           };
 
@@ -757,6 +842,28 @@ export class PostsRepository {
   }
 
   async changeState(id: string, state: State, err?: any, body?: any) {
+    // A pause can race with a workflow that already reached its terminal
+    // error branch (or an older v1.1.2 workflow still draining). Keep the
+    // recoverable PAUSED state; resume moves the same row back to QUEUE.
+    if (state === State.ERROR) {
+      const current = await this._post.model.post.findUnique({
+        where: { id },
+        select: {
+          state: true,
+          organizationId: true,
+          integration: {
+            select: {
+              providerIdentifier: true,
+            },
+          },
+        },
+      });
+
+      if (current?.state === State.PAUSED) {
+        return current as any;
+      }
+    }
+
     const update = await this._post.model.post.update({
       where: {
         id,

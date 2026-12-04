@@ -33,6 +33,7 @@ import { ModalWrapperComponent } from '@gitroom/frontend/components/new-launch/m
 import copy from 'copy-to-clipboard';
 import { Input } from '@gitroom/react/form/input';
 import { Button } from '@gitroom/react/form/button';
+import { notifyChannelScheduleChanged } from '@gitroom/frontend/components/layout/channel-sync.events';
 
 const RenameChannelModal: FC<{
   name: string;
@@ -170,6 +171,7 @@ export const Menu: FC<{
     toast.show(t('channel_disabled', 'Channel Disabled'), 'success');
     setShow(false);
     onChange(false);
+    notifyChannelScheduleChanged({ integrationId: id, resumed: false });
   }, [t]);
   const deleteChannel = useCallback(async () => {
     if (
@@ -228,6 +230,7 @@ export const Menu: FC<{
     toast.show(t('channel_enabled', 'Channel Enabled'), 'success');
     setShow(false);
     onChange(false);
+    notifyChannelScheduleChanged({ integrationId: id, resumed: true });
   }, [t]);
 
   const editTimeTable = useCallback(() => {

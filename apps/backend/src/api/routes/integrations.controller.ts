@@ -155,6 +155,9 @@ export class IntegrationsController {
               findIntegration
             ),
             refreshNeeded: p.refreshNeeded,
+            schedulePaused: p.schedulePaused,
+            scheduleVersion: p.scheduleVersion,
+            schedulePauseReason: p.schedulePauseReason,
             isCustomFields: !!findIntegration.customFields,
             isChromeExtension: !!findIntegration.isChromeExtension,
             ...(findIntegration.customFields
