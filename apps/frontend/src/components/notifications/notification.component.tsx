@@ -8,6 +8,7 @@ import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useClickAway } from '@uidotdev/usehooks';
 import ReactLoading from '@gitroom/frontend/components/layout/loading';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import Link from 'next/link';
 // notifications are plain text, the urls in them become short links
 function replaceLinks(text: string) {
   const urlRegex =
@@ -34,6 +35,7 @@ export const ShowNotification: FC<{
   notification: {
     createdAt: string;
     content: string;
+    link?: string | null;
   };
   newNotification: boolean;
 }> = (props) => {
@@ -53,6 +55,16 @@ export const ShowNotification: FC<{
         >
           {isWithin24h ? createdAt.fromNow() : fullDate}
         </div>
+        {notification.link && (
+          <Link
+            href={notification.link}
+            className="inline-flex w-fit items-center gap-[4px] text-[12px] font-[600] text-[#612bd3] underline decoration-[#612bd3]/30 underline-offset-[3px] hover:decoration-[#612bd3]"
+          >
+            {notification.link.includes('tab=webhooks')
+              ? 'Open webhook event records'
+              : 'Open details'}
+          </Link>
+        )}
       </div>
       {newNotification && (
         <div className="w-[8px] h-[8px] mt-[6px] rounded-full bg-[#FF3EA2] shrink-0" />
@@ -78,7 +90,7 @@ const useNotificationsList = () => {
 export const NotificationOpenComponent = () => {
   const t = useT();
   const { data, isLoading, isValidating } = useNotificationsList();
-  const notifications: { createdAt: string; content: string }[] =
+  const notifications: { createdAt: string; content: string; link?: string | null }[] =
     data?.notifications || [];
   // reopening shows the cached list first, only the fresh one knows what is new
   const isNew = (createdAt: string) =>

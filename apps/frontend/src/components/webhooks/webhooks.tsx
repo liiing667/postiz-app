@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, Fragment, useCallback, useState } from 'react';
+import React, { FC, Fragment, useCallback, useEffect, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
@@ -16,6 +16,86 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useSearchParams } from 'next/navigation';
+import { Slider } from '@gitroom/react/form/slider';
+import { WebhookEvents } from '@gitroom/frontend/components/webhooks/webhook-events';
+
+const WebhookSecretDialog: FC<{ webhook: { id: string; name: string } }> = ({ webhook }) => {
+  const fetch = useFetch();
+  const t = useT();
+  const toaster = useToaster();
+  const [secret, setSecret] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const response = await fetch(`/webhooks/${webhook.id}/secret`);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result?.message || 'Failed to load signing secret');
+        }
+        if (active) {
+          setSecret(result.signingSecret || '');
+        }
+      } catch (error: any) {
+        toaster.show(error?.message || 'Failed to load signing secret', 'warning');
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [fetch, toaster, webhook.id]);
+
+  const copySecret = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(secret);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = secret;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    toaster.show(t('webhook_secret_copied', 'Signing secret copied'), 'success');
+  }, [secret, t, toaster]);
+
+  return (
+    <div className="flex flex-col gap-[14px] w-[560px] max-w-[80vw]">
+      <p className="text-[13px] leading-[20px] text-textItemBlur">
+        {t(
+          'webhook_secret_explanation',
+          'Use this secret to verify the HMAC-SHA256 signature in x-postiz-signature. Retries for the same event reuse the same event ID, timestamp and signed body.'
+        )}
+      </p>
+      <div className="flex items-center gap-[8px] rounded-[8px] border border-fifth bg-sixth p-[12px]">
+        <code className="flex-1 min-w-0 break-all font-mono text-[12px]">
+          {loading ? t('loading', 'Loading…') : revealed ? secret : '•'.repeat(Math.max(12, secret.length))}
+        </code>
+        <Button type="button" secondary onClick={() => setRevealed((value) => !value)}>
+          {revealed ? t('hide', 'Hide') : t('reveal', 'Reveal')}
+        </Button>
+        <Button type="button" onClick={copySecret} disabled={!secret || loading}>
+          {t('copy', 'Copy')}
+        </Button>
+      </div>
+      <div className="rounded-[8px] border border-fifth bg-sixth p-[12px] font-mono text-[11px] leading-[18px] break-all">
+        <div>x-postiz-event-id: evt_…</div>
+        <div>x-postiz-timestamp: 1796436000</div>
+        <div>x-postiz-signature: v1=HMAC_SHA256(secret, &quot;timestamp.rawBody&quot;)</div>
+      </div>
+    </div>
+  );
+};
 
 export const Webhooks: FC = () => {
   const fetch = useFetch();
@@ -23,6 +103,10 @@ export const Webhooks: FC = () => {
   const modal = useModals();
   const toaster = useToaster();
   const t = useT();
+  const searchParams = useSearchParams();
+  const [view, setView] = useState<'list' | 'events'>(
+    searchParams.get('eventId') || searchParams.get('webhookId') ? 'events' : 'list'
+  );
   const list = useCallback(async () => {
     return (await fetch('/webhooks')).json();
   }, []);
@@ -48,14 +132,98 @@ export const Webhooks: FC = () => {
           )
         )
       ) {
-        await fetch(`/webhooks/${data.id}`, {
+        const response = await fetch(`/webhooks/${data.id}`, {
           method: 'DELETE',
         });
+        const result = await response.json().catch(() => ({}));
         mutate();
-        toaster.show(t('webhook_deleted_successfully', 'Webhook deleted successfully'), 'success');
+        toaster.show(
+          t(
+            'webhook_deleted_with_cancelled_queue',
+            'Webhook deleted successfully. {{count}} queued delivery(ies) cancelled.',
+            { count: result.cancelledDeliveries || 0 }
+          ),
+          'success'
+        );
       }
     },
-    []
+    [fetch, mutate, t, toaster]
+  );
+
+  const toggleActive = useCallback(
+    async (hook: any, active: boolean) => {
+      try {
+        const response = await fetch(`/webhooks/${hook.id}/active`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ active }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result?.message || 'Failed to update webhook');
+        }
+        await mutate();
+        toaster.show(
+          active
+            ? t('webhook_enabled_successfully', 'Webhook enabled')
+            : t(
+                'webhook_disabled_queue_cancelled',
+                'Webhook disabled. {{count}} queued or retrying delivery(ies) cancelled.',
+                { count: result.cancelledDeliveries || 0 }
+              ),
+          'success'
+        );
+      } catch (error: any) {
+        toaster.show(error?.message || 'Failed to update webhook', 'warning');
+        await mutate();
+      }
+    },
+    [fetch, mutate, t, toaster]
+  );
+
+  const sendSavedTest = useCallback(
+    (hook: any) => async () => {
+      try {
+        const response = await fetch(`/webhooks/${hook.id}/test`, { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result?.message || 'Failed to send test webhook');
+        }
+        const deliveryStatus = result?.result?.status;
+        if (deliveryStatus === 'FAILED') {
+          toaster.show(
+            t('webhook_test_failed_recorded', 'Test event was recorded but delivery failed; open Event records for details.'),
+            'warning'
+          );
+        } else if (deliveryStatus === 'PENDING') {
+          toaster.show(
+            t('webhook_test_retry_scheduled', 'Test event was recorded and a retry is scheduled; open Event records.'),
+            'success'
+          );
+        } else {
+          toaster.show(
+            t('webhook_test_event_recorded', 'Test event triggered. Open Event records to inspect it.'),
+            'success'
+          );
+        }
+        setView('events');
+      } catch (error: any) {
+        toaster.show(error?.message || 'Failed to send test webhook', 'warning');
+      }
+    },
+    [fetch, t, toaster]
+  );
+
+  const showSecret = useCallback(
+    (hook: any) => () => {
+      modal.openModal({
+        title: t('webhook_signing_secret', 'Webhook signing secret'),
+        withCloseButton: true,
+        size: 620,
+        children: <WebhookSecretDialog webhook={hook} />,
+      });
+    },
+    [modal, t]
   );
 
   return (
@@ -69,46 +237,100 @@ export const Webhooks: FC = () => {
           'Webhooks are a way to get notified when something happens in Postiz via\n        an HTTP request.'
         )}
       </div>
-      <div className="my-[16px] mt-[16px] bg-sixth border-fifth items-center border rounded-[4px] p-[24px] flex gap-[24px]">
-        <div className="flex flex-col w-full">
-          {!!data?.length && (
-            <div className="grid grid-cols-[1fr,1fr,1fr,1fr] w-full gap-y-[10px]">
-              <div>{t('name', 'Name')}</div>
-              <div>{t('url', 'URL')}</div>
-              <div>{t('edit', 'Edit')}</div>
-              <div>{t('delete', 'Delete')}</div>
-              {data?.map((p: any) => (
-                <Fragment key={p.id}>
-                  <div className="flex flex-col justify-center">{p.name}</div>
-                  <div className="flex flex-col justify-center">{p.url}</div>
-                  <div className="flex flex-col justify-center">
-                    <div>
+      <div className="my-[16px] mt-[16px] flex flex-wrap items-center justify-between gap-[12px]">
+        <div className="flex gap-[8px]">
+          <Button
+            secondary={view !== 'list'}
+            onClick={() => setView('list')}
+            className={clsx(view === 'list' && '!bg-btnPrimary !text-white')}
+          >
+            {t('webhook_endpoints', 'Endpoints')}
+          </Button>
+          <Button
+            secondary={view !== 'events'}
+            onClick={() => setView('events')}
+            className={clsx(view === 'events' && '!bg-btnPrimary !text-white')}
+          >
+            {t('webhook_event_records', 'Event records')}
+          </Button>
+        </div>
+        {view === 'list' && (
+          <Button onClick={addWebhook()}>
+            {t('add_a_webhook', 'Add a webhook')}
+          </Button>
+        )}
+      </div>
+
+      {view === 'events' ? (
+        <WebhookEvents
+          key={searchParams.get('eventId') || searchParams.get('webhookId') || 'webhook-events'}
+          initialEventId={searchParams.get('eventId')}
+          initialWebhookId={searchParams.get('webhookId')}
+        />
+      ) : (
+        <div className="bg-sixth border-fifth items-center border rounded-[4px] p-[24px] flex gap-[24px]">
+          <div className="flex flex-col w-full">
+            {!!data?.length && (
+              <div className="grid grid-cols-[minmax(130px,1fr)_minmax(180px,1.3fr)_112px_150px_150px] w-full gap-x-[12px] gap-y-[12px] items-center">
+                <div>{t('name', 'Name')}</div>
+                <div>{t('url', 'URL')}</div>
+                <div>{t('status', 'Status')}</div>
+                <div>{t('delivery', 'Delivery')}</div>
+                <div>{t('actions', 'Actions')}</div>
+                {data?.map((p: any) => (
+                  <Fragment key={p.id}>
+                    <div className="flex flex-col justify-center font-[600] min-w-0">
+                      <span className="truncate" title={p.name}>{p.name}</span>
+                    </div>
+                    <div className="flex flex-col justify-center text-textItemBlur min-w-0">
+                      <span className="truncate font-mono text-[12px]" title={p.url}>{p.url}</span>
+                    </div>
+                    <div className="flex items-center gap-[8px]">
+                      <Slider
+                        value={p.active === false ? 'off' : 'on'}
+                        label={t('toggle_webhook_active', 'Enable or disable webhook')}
+                        onChange={(value) => toggleActive(p, value === 'on')}
+                      />
+                      <span
+                        className={clsx(
+                          'text-[12px] font-[600]',
+                          p.active === false ? 'text-red-600' : 'text-emerald-600'
+                        )}
+                      >
+                        {p.active === false ? t('disabled', 'Off') : t('enabled', 'On')}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-[8px]">
+                      <Button secondary onClick={() => setView('events')}>
+                        {t('records', 'Records')}
+                      </Button>
+                      <Button secondary onClick={sendSavedTest(p)}>
+                        {t('send_test', 'Send test')}
+                      </Button>
+                    </div>
+                    <div className="flex flex-col gap-[8px]">
+                      <Button secondary onClick={showSecret(p)}>
+                        {t('webhook_secret', 'Secret')}
+                      </Button>
                       <Button onClick={addWebhook(p)}>
                         {t('edit', 'Edit')}
                       </Button>
-                    </div>
-                  </div>
-                  <div className="flex flex-col justify-center">
-                    <div>
-                      <Button onClick={deleteHook(p)}>
+                      <Button secondary onClick={deleteHook(p)}>
                         {t('delete', 'Delete')}
                       </Button>
                     </div>
-                  </div>
-                </Fragment>
-              ))}
-            </div>
-          )}
-          <div>
-            <Button
-              onClick={addWebhook()}
-              className={clsx((data?.length || 0) > 0 && 'my-[16px]')}
-            >
-              {t('add_a_webhook', 'Add a webhook')}
-            </Button>
+                  </Fragment>
+                ))}
+              </div>
+            )}
+            {!data?.length && (
+              <div className="py-[24px] text-center text-textItemBlur">
+                {t('no_webhooks_yet', 'No webhooks yet. Add one to receive post events.')}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -197,6 +419,36 @@ export const AddOrEditWebhook: FC<{
     [data, integrations]
   );
   const sendTest = useCallback(async () => {
+    if (data?.id) {
+      try {
+        const response = await fetch(`/webhooks/${data.id}/test`, { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(result?.message || 'Failed to send test webhook');
+        }
+        const deliveryStatus = result?.result?.status;
+        if (deliveryStatus === 'FAILED') {
+          toast.show(
+            t('webhook_test_failed_recorded', 'Test event was recorded but delivery failed; open Event records for details.'),
+            'warning'
+          );
+        } else if (deliveryStatus === 'PENDING') {
+          toast.show(
+            t('webhook_test_retry_scheduled', 'Test event was recorded and a retry is scheduled; open Event records.'),
+            'success'
+          );
+        } else {
+          toast.show(
+            t('webhook_test_event_recorded', 'Test event triggered. Open Event records to inspect it.'),
+            'success'
+          );
+        }
+      } catch (error: any) {
+        toast.show(error?.message || 'Failed to send test webhook', 'warning');
+      }
+      return;
+    }
+
     const url = form.getValues('url');
     toast.show(t('webhook_sent', 'Webhook send'), 'success');
     try {
@@ -239,7 +491,7 @@ export const AddOrEditWebhook: FC<{
     } catch (e: any) {
       /** empty **/
     }
-  }, []);
+  }, [data?.id, fetch, form, t, toast]);
 
   return (
     <FormProvider {...form}>

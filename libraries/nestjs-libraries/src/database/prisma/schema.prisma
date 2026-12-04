@@ -45,6 +45,7 @@ model Organization {
   usedCodes           UsedCodes[]
   users               UserOrganization[]
   webhooks            Webhooks[]
+  webhookEvents       WebhookEvent[]
   oauthApp            OAuthApp[]
   oauthAuthorizations OAuthAuthorization[]
 
@@ -756,14 +757,93 @@ model Webhooks {
   name           String
   organizationId String
   url            String
+  active         Boolean                @default(true)
+  signingSecret  String?
   deletedAt      DateTime?
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
   integrations   IntegrationsWebhooks[]
+  deliveries     WebhookDelivery[]
   organization   Organization           @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId])
   @@index([deletedAt])
+  @@index([organizationId, active])
+}
+
+// One platform occurrence (for example a post becoming published). The
+// eventId/rawBody/signatureTimestamp are frozen once and shared by every
+// automatic retry and manual replay, so receivers can deduplicate safely.
+model WebhookEvent {
+  id                 String             @id @default(uuid())
+  eventId            String             @unique
+  organizationId     String
+  type               String
+  eventKey           String
+  postId             String?
+  integrationId      String?
+  payload            Json?
+  rawBody            String
+  bodySha256         String
+  signatureTimestamp String
+  status             String             @default("QUEUED")
+  lastError          String?
+  deliveredAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  organization       Organization       @relation(fields: [organizationId], references: [id])
+  deliveries         WebhookDelivery[]
+
+  @@unique([organizationId, type, eventKey])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, type, status])
+}
+
+// One target endpoint for a WebhookEvent. A row owns the retry/cancellation
+// lifecycle for that event/webhook pair; each HTTP try is an attempt row.
+model WebhookDelivery {
+  id             String                   @id @default(uuid())
+  eventRecordId  String
+  webhookId      String
+  status         String                   @default("QUEUED")
+  attempt        Int                      @default(0)
+  maxAttempts    Int                      @default(5)
+  nextAttemptAt  DateTime?
+  lockedAt       DateTime?
+  lockedBy       String?
+  responseStatus Int?
+  responseBody   String?
+  lastError      String?
+  cancelledAt    DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  event          WebhookEvent             @relation(fields: [eventRecordId], references: [id], onDelete: Cascade)
+  webhook        Webhooks                 @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  attempts       WebhookDeliveryAttempt[]
+
+  @@unique([eventRecordId, webhookId])
+  @@index([webhookId, status])
+  @@index([status, nextAttemptAt])
+}
+
+model WebhookDeliveryAttempt {
+  id             String         @id @default(uuid())
+  deliveryId     String
+  attempt        Int
+  eventId        String
+  requestHeaders Json?
+  bodySha256     String
+  timestamp      String
+  signature      String?
+  statusCode     Int?
+  success        Boolean        @default(false)
+  error          String?
+  durationMs     Int?
+  createdAt      DateTime       @default(now())
+  delivery       WebhookDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, createdAt])
 }
 
 model AutoPost {

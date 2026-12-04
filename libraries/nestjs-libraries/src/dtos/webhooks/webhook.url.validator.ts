@@ -71,6 +71,27 @@ export async function isSafePublicHttpsUrl(value: unknown): Promise<boolean> {
     return false;
   }
 
+  // Explicit local/E2E opt-in for self-hosted development and the bundled
+  // receiver fixture. Production leaves this unset and keeps the HTTPS/public
+  // and SSRF checks below. The outbound dispatcher still needs
+  // DISABLE_SSRF_PROTECTION=true for loopback connections in local sandboxes.
+  if (process.env.WEBHOOK_ALLOW_LOCAL_WEBHOOK_URLS === 'true') {
+    try {
+      const localUrl = new URL(value);
+      const hostname = localUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const isLoopback =
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname === '::1' ||
+        /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
+      if (localUrl.protocol === 'http:' || localUrl.protocol === 'https:') {
+        return isLoopback || localUrl.protocol === 'https:';
+      }
+    } catch {
+      return false;
+    }
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(value);

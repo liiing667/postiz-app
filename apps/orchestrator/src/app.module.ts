@@ -9,6 +9,8 @@ import { VideoActivity } from '@gitroom/orchestrator/activities/video.activity';
 import { MediaActivity } from '@gitroom/orchestrator/activities/media.activity';
 import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.activity';
 import { AutomationActivity } from '@gitroom/orchestrator/activities/automation.activity';
+import { WebhookDeliveryActivity } from '@gitroom/orchestrator/activities/webhook-delivery.activity';
+import { WebhookDeliveryWorkflowBootstrap } from '@gitroom/orchestrator/webhook-delivery.workflow.bootstrap';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { HealthController } from '@gitroom/orchestrator/health.controller';
 
@@ -21,6 +23,7 @@ const activities = [
   MediaActivity,
   ClippingActivity,
   AutomationActivity,
+  WebhookDeliveryActivity,
 ];
 @Module({
   imports: [
@@ -29,7 +32,7 @@ const activities = [
     getTemporalModule(true, require.resolve('./workflows'), activities),
   ],
   controllers: [HealthController],
-  providers: [...activities],
+  providers: [...activities, WebhookDeliveryWorkflowBootstrap],
   get exports() {
     return [...this.providers, ...this.imports];
   },

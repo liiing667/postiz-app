@@ -41,6 +41,8 @@ import { LinkedInPixelProvider } from '@gitroom/nestjs-libraries/track/providers
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
 import { WebhooksRepository } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.repository';
 import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service';
+import { WebhookDeliveryRepository } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhook-delivery.repository';
+import { WebhookDeliveryService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhook-delivery.service';
 import { SignatureRepository } from '@gitroom/nestjs-libraries/database/prisma/signatures/signature.repository';
 import { SignatureService } from '@gitroom/nestjs-libraries/database/prisma/signatures/signature.service';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
@@ -79,6 +81,8 @@ import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/adm
     NotificationsRepository,
     WebhooksRepository,
     WebhooksService,
+    WebhookDeliveryRepository,
+    WebhookDeliveryService,
     IntegrationService,
     IntegrationRepository,
     PostsService,
