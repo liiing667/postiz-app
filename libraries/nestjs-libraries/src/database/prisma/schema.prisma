@@ -390,6 +390,12 @@ model Integration {
   updatedAt             DateTime?              @updatedAt
   inBetweenSteps        Boolean                @default(false)
   refreshNeeded         Boolean                @default(false)
+  // Analytics synchronization uses an opaque keyset cursor instead of page
+  // offsets. The cursor is bound to this channel generation; reconnecting
+  // increments analyticsChannelVersion and makes an old cursor invalid.
+  analyticsChannelVersion Int                  @default(1)
+  analyticsSyncCursor     String?
+  analyticsSyncedAt       DateTime?
   postingTimes          String                 @default("[{\"time\":120}, {\"time\":400}, {\"time\":700}]")
   customInstanceDetails String?
   customerId            String?
@@ -405,6 +411,7 @@ model Integration {
   orderItems            OrderItems[]
   plugs                 Plugs[]
   posts                 Post[]
+  analyticsMetricSnapshots AnalyticsPostMetricSnapshot[]
 
   @@unique([organizationId, internalId])
   @@index([internalId])
@@ -418,6 +425,26 @@ model Integration {
   @@index([inBetweenSteps])
   @@index([refreshNeeded])
   @@index([disabled])
+}
+
+model AnalyticsPostMetricSnapshot {
+  id             String      @id @default(cuid())
+  organizationId String
+  integrationId  String
+  channelVersion Int
+  windowDays     Int
+  postId         String
+  metricLabel    String
+  metricTotal    String?
+  metricSeries   String?     @db.Text
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  integration    Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@unique([integrationId, postId, windowDays, metricLabel])
+  @@index([organizationId, integrationId, windowDays])
+  @@index([integrationId, channelVersion])
+  @@index([postId])
 }
 
 model Signatures {

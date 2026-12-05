@@ -19,6 +19,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import useCookie from 'react-use-cookie';
 import { SVGLine } from '@gitroom/frontend/components/launches/launches.component';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+import { AnalyticsSyncButton } from '@gitroom/frontend/components/platform-analytics/analytics.sync.button';
 
 // Every provider with channel analytics, for the empty state
 const useAnalyticsProviders = (enabled: boolean) => {
@@ -282,22 +283,30 @@ export const PlatformAnalytics = () => {
                   {dayjs().format('MMM D, YYYY')}
                 </div>
               </div>
-              <div className="flex p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500]">
-                {options.map((option) => (
-                  <button
-                    type="button"
-                    key={option.key}
-                    onClick={() => setKey(option.key)}
-                    className={clsx(
-                      'pt-[6px] pb-[5px] px-[12px] min-w-[80px] text-center rounded-[6px] mobile:flex-1 mobile:min-w-0',
-                      keys === option.key
-                        ? 'text-textItemFocused bg-boxFocused'
-                        : 'text-textItemBlur'
-                    )}
-                  >
-                    {option.value}
-                  </button>
-                ))}
+              <div className="flex items-center gap-[8px] mobile:w-full mobile:flex-col mobile:items-stretch">
+                <div className="flex p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:w-full">
+                  {options.map((option) => (
+                    <button
+                      type="button"
+                      key={option.key}
+                      onClick={() => setKey(option.key)}
+                      className={clsx(
+                        'pt-[6px] pb-[5px] px-[12px] min-w-[80px] text-center rounded-[6px] mobile:flex-1 mobile:min-w-0',
+                        keys === option.key
+                          ? 'text-textItemFocused bg-boxFocused'
+                          : 'text-textItemBlur'
+                      )}
+                    >
+                      {option.value}
+                    </button>
+                  ))}
+                </div>
+                {currentIntegration && (
+                  <AnalyticsSyncButton
+                    integrationId={currentIntegration.id}
+                    date={keys}
+                  />
+                )}
               </div>
             </div>
             <div className="flex-1">

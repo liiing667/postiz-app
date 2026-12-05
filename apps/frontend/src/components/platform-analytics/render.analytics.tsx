@@ -1,6 +1,7 @@
-import { FC, useCallback, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import { Integration } from '@prisma/client';
 import useSWR from 'swr';
+import { useSWRConfig } from 'swr';
 import clsx from 'clsx';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -14,6 +15,10 @@ import {
 import { AnalyticsChart } from '@gitroom/frontend/components/platform-analytics/analytics.chart';
 import { BreakdownPanels } from '@gitroom/frontend/components/platform-analytics/analytics.breakdowns';
 import { TopPosts } from '@gitroom/frontend/components/platform-analytics/analytics.top.posts';
+import {
+  hasUsableAnalyticsChartSeries,
+  subscribeAnalyticsSyncCompleted,
+} from '@gitroom/frontend/components/platform-analytics/analytics-sync.events';
 
 // Headline numbers on top (fewer on phones), the rest in the "More metrics" list
 const MAX_TILES = 5;
@@ -87,6 +92,7 @@ export const RenderAnalytics: FC<{
   const { integration, date } = props;
   const fetch = useFetch();
   const t = useT();
+  const { mutate } = useSWRConfig();
 
   const load = useCallback(async () => {
     return (await fetch(`/analytics/${integration.id}?date=${date}`)).json();
@@ -106,12 +112,35 @@ export const RenderAnalytics: FC<{
     }
   );
 
+  useEffect(() => {
+    return subscribeAnalyticsSyncCompleted((event) => {
+      if (event.integrationId !== integration.id) {
+        return;
+      }
+      if (event.windowDays && event.windowDays !== date) {
+        return;
+      }
+      const chartKey = `/analytics-${integration.id}-${date}`;
+      const postsKey = `analytics-posts-${integration.id}-${date}`;
+      if (event.chart && hasUsableAnalyticsChartSeries(event.chart as any)) {
+        void mutate(chartKey, event.chart, { revalidate: false });
+      } else {
+        void mutate(chartKey);
+      }
+      if (event.posts) {
+        void mutate(postsKey, event.posts, { revalidate: false });
+      } else {
+        void mutate(postsKey);
+      }
+    });
+  }, [date, integration.id, mutate]);
+
   const refreshChannel = useCallback(
     (
-        integrationData: Integration & {
-          identifier: string;
-        }
-      ) =>
+      integrationData: Integration & {
+        identifier: string;
+      }
+    ) =>
       async () => {
         const { url } = await (
           await fetch(
