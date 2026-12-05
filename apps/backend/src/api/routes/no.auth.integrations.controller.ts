@@ -28,6 +28,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
+import { AnalyticsSyncService } from '@gitroom/nestjs-libraries/database/prisma/analytics/analytics.sync.service';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -37,7 +38,8 @@ export class NoAuthIntegrationsController {
     private _integrationService: IntegrationService,
     private _refreshIntegrationService: RefreshIntegrationService,
     private _organizationService: OrganizationService,
-    private _permissionsService: PermissionsService
+    private _permissionsService: PermissionsService,
+    private _analyticsSyncService: AnalyticsSyncService
   ) {}
 
   @Get('/')
@@ -342,6 +344,22 @@ export class NoAuthIntegrationsController {
       await this._integrationService
         .saveScopes(org.id, createUpdate.id, scopes)
         .catch(() => {});
+    }
+
+    // A reconnect is a new channel authorization generation. Invalidate the
+    // analytics keyset cursor bound to the previous generation; the next sync
+    // walks post details from the deterministic head and reconciles totals.
+    // The standard reconnect callback keeps the reconnect marker in Redis
+    // (`refresh:<state>`); some flows also pass it in the POST body.
+    if (refresh || body.refresh) {
+      await this._analyticsSyncService
+        .markChannelReconnected(org.id, createUpdate.id)
+        .catch((err) => {
+          console.error(
+            `Could not reset analytics cursor for reconnected channel ${createUpdate.id}:`,
+            err?.message || err
+          );
+        });
     }
 
     this._refreshIntegrationService
