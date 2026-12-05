@@ -910,6 +910,7 @@
   "timezone": "Timezone",
   "automatic_timezone": "Automatic ({{timezone}})",
   "could_not_save_timezone": "Could not save the timezone",
+  "publish_records": "Publish records",
   "finish_trial_failed": "We could not finish your trial",
   "finish_trial_failed_description": "We could not charge your card. Please try again.",
   "try_again": "Try again",

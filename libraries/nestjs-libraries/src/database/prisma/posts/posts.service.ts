@@ -61,6 +61,8 @@ import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.conte
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
+import { PostPublishLedgerService } from '@gitroom/nestjs-libraries/database/prisma/posts/post-publish-ledger.service';
+import { GetPublishTaskRecordsDto } from '@gitroom/nestjs-libraries/dtos/posts/publish.records.dto';
 
 type PostWithConditionals = Post & {
   integration?: Integration;
@@ -79,7 +81,8 @@ export class PostsService {
     private _openaiService: OpenaiService,
     private _temporalService: TemporalService,
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _automationService: AutomationService
+    private _automationService: AutomationService,
+    private _publishLedger: PostPublishLedgerService
   ) {}
 
   searchForMissingThreeHoursPosts() {
@@ -1074,7 +1077,7 @@ export class PostsService {
     try {
       await this._temporalService.client
         .getRawClient()
-        ?.workflow.start('postWorkflowV112', {
+        ?.workflow.start('postWorkflowV113', {
           workflowId: `post_${postId}`,
           taskQueue: 'main',
           workflowIdConflictPolicy: 'TERMINATE_EXISTING',
@@ -1544,7 +1547,8 @@ export class PostsService {
     orgId: string,
     id: string,
     date: string,
-    action: 'schedule' | 'update' = 'schedule'
+    action: 'schedule' | 'update' = 'schedule',
+    timezoneName?: string
   ) {
     const getPostById = await this._postRepository.getPostById(id, orgId);
 
@@ -1555,7 +1559,8 @@ export class PostsService {
       id,
       date,
       getPostById.state === 'DRAFT',
-      action
+      action,
+      timezoneName
     );
 
     if (action === 'schedule') {
@@ -1572,6 +1577,14 @@ export class PostsService {
     }
 
     return newDate;
+  }
+
+  getPublishTimeline(orgId: string, postId: string) {
+    return this._publishLedger.getPublishTimeline(orgId, postId);
+  }
+
+  listPublishTaskRecords(orgId: string, query: GetPublishTaskRecordsDto) {
+    return this._publishLedger.listTaskRecords(orgId, query);
   }
 
   async generatePostsDraft(orgId: string, body: CreateGeneratedPostsDto) {

@@ -25,6 +25,7 @@ import { Response } from 'express';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
+import { GetPublishTaskRecordsDto } from '@gitroom/nestjs-libraries/dtos/posts/publish.records.dto';
 import {
   AuthorizationActions,
   Sections,
@@ -169,6 +170,22 @@ export class PostsController {
     return this._postsService.searchPosts(org.id, query);
   }
 
+  @Get('/publish-records')
+  listPublishRecords(
+    @GetOrgFromRequest() org: Organization,
+    @Query() query: GetPublishTaskRecordsDto
+  ) {
+    return this._postsService.listPublishTaskRecords(org.id, query);
+  }
+
+  @Get('/:id/publish-timeline')
+  getPublishTimeline(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._postsService.getPublishTimeline(org.id, id);
+  }
+
   @Get('/old')
   oldPosts(
     @GetOrgFromRequest() org: Organization,
@@ -309,9 +326,10 @@ export class PostsController {
     @Body('date') date: string,
     // 'update' is the safe default: clients that don't send an action must
     // never requeue (and thereby republish) a post by accident
-    @Body('action') action: 'schedule' | 'update' = 'update'
+    @Body('action') action: 'schedule' | 'update' = 'update',
+    @Body('timezoneName') timezoneName?: string
   ) {
-    return this._postsService.changeDate(org.id, id, date, action);
+    return this._postsService.changeDate(org.id, id, date, action, timezoneName);
   }
 
   @Post('/separate-posts')

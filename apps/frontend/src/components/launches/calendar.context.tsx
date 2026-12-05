@@ -23,6 +23,7 @@ import useCookie from 'react-use-cookie';
 import {
   fromUtc,
   newDayjs,
+  toSchedulePayload,
 } from '@gitroom/frontend/components/layout/set.timezone';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { expandPostsList, expandPosts } from '@gitroom/helpers/utils/posts.list.minify';
@@ -367,7 +368,7 @@ export const CalendarWeekProvider: FC<{
           if (post.id === id) {
             return {
               ...post,
-              publishDate: date.utc().format('YYYY-MM-DDTHH:mm:ss'),
+              publishDate: toSchedulePayload(date),
             };
           }
           return post;

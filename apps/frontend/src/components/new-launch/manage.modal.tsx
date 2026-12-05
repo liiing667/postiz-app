@@ -30,6 +30,10 @@ import {
   DatePicker,
   DatePickerPanel,
 } from '@gitroom/frontend/components/launches/helpers/date.picker';
+import {
+  getTimezone,
+  toSchedulePayload,
+} from '@gitroom/frontend/components/layout/set.timezone';
 import { useShallow } from 'zustand/react/shallow';
 import { RepeatComponent } from '@gitroom/frontend/components/launches/repeat.component';
 import {
@@ -720,7 +724,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             group,
           ...(channelDates[post.id]
             ? {
-                date: channelDates[post.id].utc().format('YYYY-MM-DDTHH:mm:ss'),
+                date: toSchedulePayload(channelDates[post.id]),
+                timezoneName: getTimezone(),
               }
             : {}),
           automationId: automationId || '',
@@ -878,7 +883,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         ...(repeater ? { inter: repeater } : {}),
         tags,
         shortLink,
-        date: date.utc().format('YYYY-MM-DDTHH:mm:ss'),
+        date: toSchedulePayload(date),
+        timezoneName: getTimezone(),
         posts,
       };
 

@@ -24,6 +24,7 @@ import {
   EncryptionService,
   integrationEncryptedFields,
 } from '@gitroom/nestjs-libraries/services/encryption.service';
+import { parseScheduleInstant } from '@gitroom/nestjs-libraries/services/schedule.time';
 
 dayjs.extend(isoWeek);
 dayjs.extend(weekOfYear);
@@ -706,17 +707,23 @@ export class PostsRepository {
   }
 
   updatePost(id: string, postId: string, releaseURL: string) {
-    return this._post.model.post.update({
-      where: {
-        id,
-      },
-      data: {
-        state: 'PUBLISHED',
-        releaseURL,
-        releaseId: postId,
-        publishedAt: new Date(),
-      },
-    });
+    return (async () => {
+      const current = await this._post.model.post.findUnique({
+        where: { id },
+        select: { publishedAt: true },
+      });
+
+      return this._post.model.post.update({
+        where: { id },
+        data: {
+          state: 'PUBLISHED',
+          releaseURL,
+          releaseId: postId,
+          // Retried updatePost calls must not move the first completion time.
+          publishedAt: current?.publishedAt || new Date(),
+        },
+      });
+    })();
   }
 
   updateReleaseId(
@@ -807,7 +814,8 @@ export class PostsRepository {
     id: string,
     date: string,
     isDraft: boolean,
-    action: 'schedule' | 'update' = 'schedule'
+    action: 'schedule' | 'update' = 'schedule',
+    timezoneName?: string
   ) {
     return this._post.model.post.update({
       where: {
@@ -815,7 +823,8 @@ export class PostsRepository {
         id,
       },
       data: {
-        publishDate: dayjs(date).toDate(),
+        publishDate: parseScheduleInstant(date),
+        ...(timezoneName ? { scheduleTimezoneName: timezoneName } : {}),
         // schedule: set state to QUEUE (or DRAFT if it was a draft)
         // update: don't change the state
         ...(action === 'schedule'
@@ -823,6 +832,7 @@ export class PostsRepository {
               state: isDraft ? 'DRAFT' : 'QUEUE',
               releaseId: null,
               releaseURL: null,
+              scheduleRevision: { increment: 1 },
             }
           : {}),
       },
@@ -917,7 +927,13 @@ export class PostsRepository {
           ? { automationId: body.automationId || null }
           : {};
       const updateData = (type: 'create' | 'update') => ({
-        publishDate: dayjs(date).toDate(),
+        publishDate: parseScheduleInstant(date),
+        ...(body.timezoneName ? { scheduleTimezoneName: body.timezoneName } : {}),
+        // A dashboard schedule save restarts the workflow; move to a new ledger
+        // identity so an old retry cannot reuse the previous schedule instant.
+        ...(type === 'update' && state === 'schedule'
+          ? { scheduleRevision: { increment: 1 } }
+          : {}),
         integration: {
           connect: {
             id: body.integration.id,

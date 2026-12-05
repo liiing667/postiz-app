@@ -37,6 +37,7 @@ model Organization {
   automationRuns      AutomationRun[]
   post                Post[]               @relation("organization")
   submittedPost       Post[]               @relation("submittedForOrg")
+  publishTaskRecords  PostPublishTaskRecord[]
   sets                Sets[]
   signatures          Signatures[]
   subscription        Subscription?
@@ -492,12 +493,19 @@ model Post {
   creationMethod             CreationMethod            @default(UNKNOWN)
   lastMessageId              String?
   intervalInDays             Int?
+  // IANA zone selected in the editor when this schedule was last saved. It is
+  // display provenance; publishDate remains the authoritative UTC instant.
+  scheduleTimezoneName       String?
+  // Bumped whenever the user deliberately reschedules the post. The publish
+  // ledger uses it to separate retry generations from a new schedule identity.
+  scheduleRevision           Int                       @default(1)
   error                      String?
   createdAt                  DateTime                  @default(now())
   updatedAt                  DateTime                  @updatedAt
   deletedAt                  DateTime?
   comments                   Comments[]
   errors                     Errors[]
+  publishTaskRecords         PostPublishTaskRecord[]
   payoutProblems             PayoutProblems[]
   integration                Integration               @relation(fields: [integrationId], references: [id])
   lastMessage                Messages?                 @relation(fields: [lastMessageId], references: [id])
@@ -542,6 +550,52 @@ model Notifications {
   @@index([createdAt])
   @@index([organizationId])
   @@index([organizationId, createdAt, deletedAt])
+}
+
+// One durable Temporal/activity attempt for a stable schedule identity.
+// scheduleKey groups all retries of the same Post revision and authoritative
+// publish instant. The timeline projection exposes one completion per key;
+// the task-records page keeps every attempt, including suppressed replays.
+model PostPublishTaskRecord {
+  id                   String               @id @default(cuid())
+  organizationId       String
+  postId               String
+  scheduleKey          String
+  attemptKey           String
+  sequence             Int                  @default(1)
+  status               PostPublishTaskStatus @default(QUEUED)
+  providerIdentifier   String
+  // The authoritative scheduled instant copied from Post.publishDate when the
+  // attempt was claimed. Timezone changes never rewrite this value.
+  scheduledAt          DateTime
+  scheduleTimezoneName String?
+  workflowId           String?
+  workflowRunId        String?
+  activityId           String?
+  activityAttempt      Int?
+  externalId           String?
+  releaseId            String?
+  releaseURL           String?
+  pendingData          Json?
+  result               Json?
+  error                String?
+  // True when a retry found an already recorded platform acceptance and did
+  // not invoke the provider again.
+  suppressed           Boolean              @default(false)
+  providerInvoked      Boolean              @default(false)
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  post                 Post                 @relation(fields: [postId], references: [id], onDelete: Cascade)
+  organization         Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleKey, attemptKey])
+  @@index([organizationId, postId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([postId, status])
+  @@index([scheduleKey, status])
+  @@index([externalId])
 }
 
 model MessagesGroup {
@@ -1868,6 +1922,19 @@ enum State {
   PUBLISHED
   ERROR
   DRAFT
+}
+
+enum PostPublishTaskStatus {
+  QUEUED
+  CLAIMED
+  PUBLISHED
+  PENDING
+  CONFIRMED
+  COMPLETED
+  FAILED
+  UNKNOWN
+  DEDUPED
+  SUPERSEDED
 }
 
 enum SubscriptionTier {

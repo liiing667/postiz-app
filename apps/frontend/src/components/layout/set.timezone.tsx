@@ -350,3 +350,11 @@ export const toPickerDate = (date: Dayjs) =>
     date.minute(),
     date.second()
   );
+
+// API schedule fields are absolute instants. Zoned Dayjs objects override
+// valueOf() to return the real instant even though their UTC-mode wall clock
+// carries the selected IANA zone.
+export const toSchedulePayload = (date: Dayjs | Date | number): string =>
+  new Date(
+    typeof date === 'number' ? date : date instanceof Date ? date.getTime() : date.valueOf()
+  ).toISOString();

@@ -12,7 +12,10 @@ import {
 import { Integration, Post, State } from '@prisma/client';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
-import { AuthTokenDetails } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  AuthTokenDetails,
+  PostResponse,
+} from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -34,6 +37,8 @@ import {
   PublishedWithError,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { PostPublishLedgerService } from '@gitroom/nestjs-libraries/database/prisma/posts/post-publish-ledger.service';
+import { Context as TemporalActivityContext } from '@temporalio/activity';
 
 // Drops fields the workflow and downstream activities never read — biggest wins are `error` (grows per retry) and `childrenPost` (Prisma side-loads it on every recursive row).
 function slimPost(post: any) {
@@ -105,8 +110,23 @@ export class PostActivity {
     private _refreshIntegrationService: RefreshIntegrationService,
     private _webhookService: WebhooksService,
     private _temporalService: TemporalService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _publishLedger: PostPublishLedgerService
   ) {}
+
+  private activityExecution() {
+    try {
+      const info = TemporalActivityContext.current().info;
+      return {
+        workflowId: info.workflowId,
+        workflowRunId: info.workflowRunId,
+        activityId: info.activityId,
+        attempt: info.attempt,
+      };
+    } catch {
+      return {};
+    }
+  }
 
   @ActivityMethod()
   async getIntegrationById(orgId: string, id: string) {
@@ -125,7 +145,7 @@ export class PostActivity {
 
       await this._temporalService.client
         .getRawClient()
-        .workflow.signalWithStart('postWorkflowV112', {
+        .workflow.signalWithStart('postWorkflowV113', {
           workflowId: `post_${post.id}`,
           taskQueue: 'main',
           signal: 'poke',
@@ -156,7 +176,17 @@ export class PostActivity {
 
   @ActivityMethod()
   async updatePost(id: string, postId: string, releaseURL: string) {
-    await this._postService.updatePost(id, postId, releaseURL);
+    const updated = await this._postService.updatePost(id, postId, releaseURL);
+    if (updated?.organizationId) {
+      await this._publishLedger
+        .recordCompletion({
+          organizationId: updated.organizationId,
+          postId: id,
+          releaseId: postId,
+          releaseURL,
+        })
+        .catch(() => {});
+    }
   }
 
   @ActivityMethod()
@@ -473,20 +503,48 @@ export class PostActivity {
     );
 
     setHeartbeatDetails(`${integration.providerIdentifier}: publish`);
-    const postNow =
-      allowPending && getIntegration.postPending
-        ? await getIntegration.postPending(
-            integration.internalId,
-            integration.token,
-            mappedPosts,
-            integration
-          )
-        : await getIntegration.post(
-            integration.internalId,
-            integration.token,
-            mappedPosts,
-            integration
-          );
+    const ledgerStart = await this._publishLedger.beginPublishAttempt({
+      organizationId: integration.organizationId,
+      post: posts[0],
+      providerIdentifier: integration.providerIdentifier,
+      execution: this.activityExecution(),
+    });
+
+    if (ledgerStart.cachedResponse) {
+      return [ledgerStart.cachedResponse];
+    }
+
+    const ledgerRecord = ledgerStart.record;
+    await this._publishLedger.markProviderInvoked(ledgerRecord).catch(() => {});
+
+    let postNow: PostResponse[];
+    try {
+      postNow =
+        allowPending && getIntegration.postPending
+          ? await getIntegration.postPending(
+              integration.internalId,
+              integration.token,
+              mappedPosts,
+              integration
+            )
+          : await getIntegration.post(
+              integration.internalId,
+              integration.token,
+              mappedPosts,
+              integration
+            );
+    } catch (err) {
+      await this._publishLedger.recordPublishFailure(ledgerRecord, err).catch(
+        () => {}
+      );
+      throw err;
+    }
+
+    if (postNow[0]) {
+      await this._publishLedger
+        .recordPublishOutcome(ledgerRecord, postNow[0])
+        .catch(() => {});
+    }
 
     // The post is already published at this point: the streak is best-effort,
     // failing the activity here would retry it and publish again.
@@ -572,7 +630,12 @@ export class PostActivity {
 
   @ActivityMethod()
   async changeState(id: string, state: State, err?: any, body?: any) {
-    await this._postService.changeState(id, state, err, body);
+    const updated = await this._postService.changeState(id, state, err, body);
+    if (state === State.ERROR && updated?.organizationId) {
+      await this._publishLedger
+        .markPostFailed(updated.organizationId, id, err)
+        .catch(() => {});
+    }
   }
 
   @ActivityMethod()

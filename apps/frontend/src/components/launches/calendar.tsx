@@ -63,6 +63,8 @@ import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validatio
 import {
   fromUtc,
   newDayjs,
+  getTimezone,
+  toSchedulePayload,
 } from '@gitroom/frontend/components/layout/set.timezone';
 import { Button } from '@gitroom/react/form/button';
 import { ChevronUpIcon } from '@gitroom/frontend/components/ui/icons';
@@ -273,6 +275,17 @@ export const usePostActions = (
     [modal, t]
   );
 
+  const openPublishRecords = useCallback(
+    (post: any) => () => {
+      window.open(
+        `/publish-records?postId=${encodeURIComponent(post.id)}`,
+        '_blank',
+        'noopener'
+      );
+    },
+    []
+  );
+
   const deletePost = useCallback(
     (post: any) => async () => {
       if (
@@ -399,7 +412,15 @@ export const usePostActions = (
     [fetch, toaster, t]
   );
 
-  return { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost };
+  return {
+    editPost,
+    deletePost,
+    copyDebugJson,
+    openPublishRecords,
+    openStatistics,
+    openMissingRelease,
+    openPost,
+  };
 };
 
 // A day view slot is a minute of the user's day, on the day in view
@@ -695,7 +716,15 @@ export const ListView = () => {
       : t('no_posts', 'No posts');
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const {
+    editPost,
+    deletePost,
+    copyDebugJson,
+    openPublishRecords,
+    openStatistics,
+    openMissingRelease,
+    openPost,
+  } = usePostActions();
 
   // Group posts by date
   const groupedPosts = useMemo(() => {
@@ -748,6 +777,7 @@ export const ListView = () => {
                   editPost={editPost(post, false)}
                   duplicatePost={editPost(post, true)}
                   copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
+                  openPublishRecords={openPublishRecords(post)}
                   post={post}
                   integrations={integrations}
                   deletePost={deletePost(post)}
@@ -802,7 +832,15 @@ export const CalendarColumn: FC<{
   const fetch = useFetch();
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const {
+    editPost,
+    deletePost,
+    copyDebugJson,
+    openPublishRecords,
+    openStatistics,
+    openMissingRelease,
+    openPost,
+  } = usePostActions();
   const postList = useMemo(() => {
     if (display === 'week') {
       const start = getDate.startOf('hour').valueOf();
@@ -921,8 +959,9 @@ export const CalendarColumn: FC<{
       const { status } = await fetch(`/posts/${item.id}/date`, {
         method: 'PUT',
         body: JSON.stringify({
-          date: getDate.utc().format('YYYY-MM-DDTHH:mm:ss'),
+          date: toSchedulePayload(getDate),
           action,
+          timezoneName: getTimezone(),
         }),
       });
       if (status !== 500) {
@@ -1088,6 +1127,7 @@ export const CalendarColumn: FC<{
                   editPost={editPost(post, false)}
                   duplicatePost={editPost(post, true)}
                   copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
+                  openPublishRecords={openPublishRecords(post)}
                   post={post}
                   integrations={integrations}
                   deletePost={deletePost(post)}
@@ -1209,6 +1249,7 @@ export const CalendarItem: FC<{
   editPost: () => void;
   duplicatePost: () => void;
   copyDebugJson?: () => void;
+  openPublishRecords?: () => void;
   deletePost: () => void;
   statistics: () => void;
   missingRelease?: () => void;
@@ -1230,6 +1271,7 @@ export const CalendarItem: FC<{
     statistics,
     duplicatePost,
     copyDebugJson,
+    openPublishRecords,
     post,
     date,
     isBeforeNow,
@@ -1335,6 +1377,18 @@ export const CalendarItem: FC<{
             onClick={copyDebugJson}
           >
             <CopyDebug />
+          </div>
+        )}
+        {openPublishRecords && (
+          <div
+            title={t('publish_records', 'Publish records')}
+            className={clsx(
+              'hidden group-hover:block hover:underline cursor-pointer text-[10px] font-[700] uppercase',
+              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+            )}
+            onClick={openPublishRecords}
+          >
+            {t('publish_records', 'Records')}
           </div>
         )}
         {(state === 'PUBLISHED' || state === 'ERROR') &&

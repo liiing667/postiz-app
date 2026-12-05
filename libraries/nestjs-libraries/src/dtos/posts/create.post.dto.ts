@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsTimeZone,
   Validate,
   ValidateIf,
   ValidateNested,
@@ -73,6 +74,12 @@ export class Post {
   @IsDateString()
   date?: string;
 
+  // IANA zone used by the editor when this channel date was chosen. The date
+  // itself is always an absolute ISO instant; this is retained for audit/display.
+  @IsOptional()
+  @IsTimeZone()
+  timezoneName?: string;
+
   // the automation that answers the comments of this post, empty removes it
   @IsOptional()
   @IsString()
@@ -125,6 +132,10 @@ export class CreatePostDto {
   @IsDefined()
   @IsDateString()
   date: string;
+
+  @IsOptional()
+  @IsTimeZone()
+  timezoneName?: string;
 
   @IsArray()
   @IsDefined()
